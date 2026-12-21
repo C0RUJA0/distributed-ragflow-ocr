@@ -65,6 +65,11 @@ def sync(args):
     base = args.ragflow_url.rstrip("/") + "/api/v1/datasets/" + args.dataset
 
     with connect(args.database) as db:
+        # Recover from a restart between saving the RAGFlow ID and marking the queue row.
+        for row in db.execute("SELECT id,source_id FROM jobs WHERE state='completed'").fetchall():
+            if row["source_id"] in gpu:
+                db.execute("UPDATE jobs SET state='ingested' WHERE id=?", (row["id"],))
+        db.commit()
         # Import results before fetching more PDFs.
         docs = (rag("GET", base + "/documents?page_size=100", key) or {}).get("docs", [])
         pending = sum(d.get("ingestion_status") in ("SCHEDULED", "RUNNING", "PENDING") for d in docs)
@@ -98,6 +103,8 @@ def sync(args):
             gpu[file_id] = {"document_id": doc_id, "name": item["name"], "mimeType": item["mimeType"],
                             "modifiedTime": item.get("modifiedTime"), "webViewLink": item.get("webViewLink")}
             write_json(args.gpu_state, gpu)
+            db.execute("UPDATE jobs SET state='ingested',updated_at=? WHERE id=?", (int(time.time()), job["id"]))
+            db.commit()
             imported += 1
             room -= 1
             if room <= 0:
@@ -111,7 +118,6 @@ def sync(args):
             write_json(args.links, links)
 
         active = db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('pending','leased','completed')").fetchone()[0]
-        active -= sum(1 for file_id in gpu if db.execute("SELECT 1 FROM jobs WHERE source_id=?", (file_id,)).fetchone())
         slots = max(0, min(args.fetch_limit, args.max_queued - active))
         print("RAG_PENDING", pending, "IMPORTED", imported, "OCR_QUEUE", active, "FETCH_SLOTS", slots, flush=True)
         if not slots:
