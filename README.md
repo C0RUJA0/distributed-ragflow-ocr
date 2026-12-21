@@ -40,6 +40,15 @@ python worker.py --server http://127.0.0.1:18765 --token-file ./token --worker-i
 
 Start the same worker on another computer with a different `--worker-id`. Use `--once` for a single-job test. Workers with a CUDA-enabled PyTorch use their GPU; `--cpu` is available for a CPU comparison. Each PDF page is checked for extractable text before OCR, so searchable PDFs do not consume GPU time.
 
+For a worker that reconnects automatically, use `launcher.py`. It opens the SSH tunnel and restarts the worker if the connection drops:
+
+```sh
+python launcher.py --ssh-target user@your-server --token-file ./token \
+  --worker-id workstation-1 --model-dir ./models --log-file ./worker.log
+```
+
+The SSH key must already work without an interactive password prompt. On Windows, this command can be run at user logon through Task Scheduler. Use a distinct worker ID and private token file on each computer.
+
 The server stores one UTF-8 `.txt` file per completed job in its results directory. Use `--model-dir` to keep downloaded EasyOCR models in a persistent location. A job is leased for 30 minutes and renewed by the worker every 20 seconds while processing.
 
 ## Optional Drive to RAGFlow bridge
