@@ -2,7 +2,7 @@
 
 A server-managed queue for processing scanned PDFs on several computers. The server owns jobs and results; workers request a job when ready, so faster machines naturally complete more jobs. An interrupted job returns to the queue when its lease expires.
 
-The project currently provides the queue and GPU-capable OCR worker. An integration with a document source and RAGFlow can read completed `.txt` files from the result directory. No account credentials or documents belong in this repository.
+The project provides the queue, a GPU-capable OCR worker, and an optional Google Drive to RAGFlow bridge. No account credentials or documents belong in this repository.
 
 ## Requirements
 
@@ -41,6 +41,26 @@ python worker.py --server http://127.0.0.1:18765 --token-file ./token --worker-i
 Start the same worker on another computer with a different `--worker-id`. Use `--once` for a single-job test. Workers with a CUDA-enabled PyTorch use their GPU; `--cpu` is available for a CPU comparison. Each PDF page is checked for extractable text before OCR, so searchable PDFs do not consume GPU time.
 
 The server stores one UTF-8 `.txt` file per completed job in its results directory. Use `--model-dir` to keep downloaded EasyOCR models in a persistent location. A job is leased for 30 minutes and renewed by the worker every 20 seconds while processing.
+
+## Optional Drive to RAGFlow bridge
+
+`drive_bridge.py` reads an existing JSONL Drive inventory, a private OAuth refresh-token file, and a RAGFlow API key. It downloads candidate PDFs to server staging, uses `pdftotext` to skip PDFs with selectable text, and queues scanned PDFs for workers. Completed OCR text is uploaded to the configured RAGFlow dataset. The bridge keeps its own JSON state so repeated runs do not duplicate documents. Run it periodically through your service manager; its settings and secret paths are command-line arguments, not repository files.
+
+```sh
+python drive_bridge.py \
+  --inventory /private/drive/eligible-files.jsonl \
+  --legacy-state /private/drive/indexed.json \
+  --gpu-state /private/ocr/gpu-indexed.json \
+  --scan-state /private/ocr/scan-state.json \
+  --database /private/ocr/queue.db \
+  --staging /private/ocr/staging \
+  --oauth /private/drive/oauth.json \
+  --ragflow-key /private/ragflow/api-key \
+  --links /private/drive/drive-links.json \
+  --dataset YOUR_DATASET_ID
+```
+
+Install `requests` on the server and `pdftotext` from Poppler before running the bridge. The `legacy-state` file is optional in a new deployment; it lets the bridge avoid documents already imported by another process. If that other process is still running, configure it to skip IDs present in `gpu-indexed.json` as well.
 
 ## Scope and licensing
 
