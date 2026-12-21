@@ -41,9 +41,13 @@ def pair(target: str, work: Path) -> bool:
     key = work / "node_ed25519"
     if not key.exists():
         run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key))
-    result = run("ssh", *ssh_args(key), "-o", "ConnectTimeout=8", target, "true",
+    token = work / "server-token"
+    result = run("scp", *ssh_args(key), "-o", "ConnectTimeout=8",
+                 f"{target}:/home/ocr-node/server-token", str(token),
                  check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
-    if result.returncode == 0:
+    if result.returncode == 0 and token.is_file() and len(token.read_text().strip()) >= 32:
+        if os.name != "nt":
+            token.chmod(0o600)
         return True
     print("\nEste computador precisa ser autorizado uma vez no servidor.")
     print("Envie somente esta chave PÚBLICA ao administrador:\n")
@@ -110,22 +114,9 @@ def prepare_python(work: Path, platform_tag: str, torch_version: str, vision_ver
     return python
 
 
-def fetch_token(target: str, work: Path):
-    token = work / "server-token"
-    if token.is_file() and len(token.read_text().strip()) >= 32:
-        return token
-    key = work / "node_ed25519"
-    run("scp", *ssh_args(key), f"{target}:/mnt/homelab-data/apps/distributed-ragflow-ocr/private/token", str(token))
-    if os.name != "nt":
-        token.chmod(0o600)
-    if len(token.read_text().strip()) < 32:
-        raise RuntimeError("Server token is invalid")
-    return token
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", default="proartelab@192.168.1.21")
+    parser.add_argument("--server", default="ocr-node@192.168.1.21")
     parser.add_argument("--workdir", type=Path, default=workspace_default())
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
@@ -139,7 +130,7 @@ def main():
     refresh_code(work)
     platform_tag, torch_version, vision_version = gpu_choice()
     python = prepare_python(work, platform_tag, torch_version, vision_version)
-    token = fetch_token(args.server, work)
+    token = work / "server-token"
     print(f"Node ready ({platform_tag}). The server controls the job queue.")
     if args.prepare_only:
         return 0

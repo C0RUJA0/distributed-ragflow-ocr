@@ -6,7 +6,7 @@ The project provides the queue, a portable node connector, a GPU-capable OCR wor
 
 ## One file on any PC
 
-Copy [`node.py`](node.py) to any Windows or Linux PC on the server's network and run `py node.py` on Windows or `python3 node.py` on Linux. The first run creates a dedicated SSH key and prints **only the public key** for the server administrator to authorize. Run the same file again after authorization. It then downloads the public worker code, installs an isolated OCR runtime, opens an outbound SSH tunnel, detects GPU/CPU, and connects to the server. The server owns the queue and tracks each node's hardware and progress. No incoming connection or known IP is needed on the PC.
+Copy [`node.py`](node.py) to any Windows or Linux PC on the server's network and run `py node.py` on Windows or `python3 node.py` on Linux. The first run creates a dedicated SSH key and prints **only the public key** for the server administrator to authorize. Run the same file again after authorization. It then downloads the public worker code, installs an isolated OCR runtime, opens an outbound SSH tunnel, detects GPU/CPU, and connects to the server. The server owns the queue and tracks each node's hardware and progress. No incoming connection or known IP is needed on the PC. The server's dedicated `ocr-node` account permits only SFTP and forwarding to the OCR coordinator; it has no administrative shell.
 
 Python 3.11+ and OpenSSH Client are the only prerequisites for the one-file connector. An NVIDIA driver is needed for GPU OCR; otherwise the connector uses CPU. Installation downloads several gigabytes. The node's private key and server token stay in its local application data directory and are never published.
 
