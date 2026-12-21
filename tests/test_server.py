@@ -51,11 +51,16 @@ class QueueTest(unittest.TestCase):
                     with urllib.request.urlopen(request) as response:
                         return response.read()
 
+                call("/v1/register", {"worker": "test-worker", "capabilities": {
+                    "cpu_threads": 16, "gpu_name": "Test GPU", "gpu_memory_mb": 8192, "backend": "gpu"}})
                 claimed = json.loads(call("/v1/claim", {"worker": "test-worker"}))
                 self.assertEqual(claimed["job"]["id"], job_id)
                 self.assertEqual(call(f"/v1/jobs/{job_id}/input"), pdf.read_bytes())
                 call(f"/v1/jobs/{job_id}/complete", {"worker": "test-worker", "text": "Hello OCR", "duration_seconds": 1.2})
                 self.assertEqual(json.loads(call("/v1/status"))["completed"], 1)
+                workers = json.loads(call("/v1/workers"))["workers"]
+                self.assertEqual(workers[0]["completed"], 1)
+                self.assertEqual(workers[0]["gpu_memory_mb"], 8192)
                 self.assertEqual((root / "results" / f"{job_id}.txt").read_text(), "Hello OCR")
             finally:
                 server.shutdown()

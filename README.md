@@ -2,7 +2,13 @@
 
 A server-managed queue for processing scanned PDFs on several computers. The server owns jobs and results; workers request a job when ready, so faster machines naturally complete more jobs. An interrupted job returns to the queue when its lease expires.
 
-The project provides the queue, a GPU-capable OCR worker, and an optional Google Drive to RAGFlow bridge. No account credentials or documents belong in this repository.
+The project provides the queue, a portable node connector, a GPU-capable OCR worker, and an optional Google Drive to RAGFlow bridge. No account credentials or documents belong in this repository.
+
+## One file on any PC
+
+Copy [`node.py`](node.py) to any Windows or Linux PC on the server's network and run `py node.py` on Windows or `python3 node.py` on Linux. The first run creates a dedicated SSH key and prints **only the public key** for the server administrator to authorize. Run the same file again after authorization. It then downloads the public worker code, installs an isolated OCR runtime, opens an outbound SSH tunnel, detects GPU/CPU, and connects to the server. The server owns the queue and tracks each node's hardware and progress. No incoming connection or known IP is needed on the PC.
+
+Python 3.11+ and OpenSSH Client are the only prerequisites for the one-file connector. An NVIDIA driver is needed for GPU OCR; otherwise the connector uses CPU. Installation downloads several gigabytes. The node's private key and server token stay in its local application data directory and are never published.
 
 ## Requirements
 
@@ -11,7 +17,7 @@ The project provides the queue, a GPU-capable OCR worker, and an optional Google
 - The server needs only Python's standard library for the queue.
 - An SSH connection from each worker to the server. The coordinator listens on `127.0.0.1`, never on a public interface.
 
-On Windows 11 with Python 3.11 and an NVIDIA driver already installed, run `powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1` in the cloned repository. This creates an isolated environment and verifies that PyTorch sees the GPU. The installation downloads several gigabytes of CUDA packages and OCR models.
+For manual setup from a full clone on Windows 11, run `powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1`. This creates an isolated environment and verifies that PyTorch sees the GPU.
 
 ## Start the coordinator
 

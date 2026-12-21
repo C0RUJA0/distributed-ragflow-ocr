@@ -36,6 +36,11 @@ def connect(path: Path) -> sqlite3.Connection:
         output_path TEXT, duration_seconds REAL, error TEXT, created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS workers (
+        id TEXT PRIMARY KEY, last_seen INTEGER NOT NULL, cpu_threads INTEGER NOT NULL,
+        gpu_name TEXT, gpu_memory_mb INTEGER, backend TEXT NOT NULL,
+        completed INTEGER NOT NULL DEFAULT 0, total_seconds REAL NOT NULL DEFAULT 0
+    )""")
     db.commit()
     return db
 
@@ -107,6 +112,9 @@ def make_handler(database: Path, results: Path, token: str):
                 if parts == ["v1", "status"]:
                     rows = db.execute("SELECT state,COUNT(*) n FROM jobs GROUP BY state").fetchall()
                     return self.respond(200, {row["state"]: row["n"] for row in rows})
+                if parts == ["v1", "workers"]:
+                    rows = db.execute("SELECT * FROM workers ORDER BY last_seen DESC").fetchall()
+                    return self.respond(200, {"workers": [dict(row) for row in rows]})
                 if len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "input":
                     row = db.execute("SELECT source_path FROM jobs WHERE id=? AND state='leased'", (parts[2],)).fetchone()
                     if not row:
@@ -127,7 +135,25 @@ def make_handler(database: Path, results: Path, token: str):
                 if not worker:
                     raise ValueError("worker required")
                 with connect(database) as db:
+                    if parts == ["v1", "register"]:
+                        capabilities = data.get("capabilities", {})
+                        if not isinstance(capabilities, dict):
+                            raise ValueError("capabilities must be an object")
+                        db.execute("""INSERT INTO workers
+                            (id,last_seen,cpu_threads,gpu_name,gpu_memory_mb,backend)
+                            VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                            last_seen=excluded.last_seen,cpu_threads=excluded.cpu_threads,
+                            gpu_name=excluded.gpu_name,gpu_memory_mb=excluded.gpu_memory_mb,
+                            backend=excluded.backend""",
+                            (worker, int(time.time()), max(1, int(capabilities.get("cpu_threads") or 1)),
+                             str(capabilities.get("gpu_name") or "")[:100],
+                             max(0, int(capabilities.get("gpu_memory_mb") or 0)),
+                             "gpu" if capabilities.get("backend") == "gpu" else "cpu"))
+                        db.commit()
+                        return self.respond(200, {"ok": True, "poll_seconds": 10})
                     if parts == ["v1", "claim"]:
+                        db.execute("UPDATE workers SET last_seen=? WHERE id=?", (int(time.time()), worker))
+                        db.commit()
                         return self.respond(200, {"job": claim(db, worker)})
                     if len(parts) != 4 or parts[:2] != ["v1", "jobs"]:
                         return self.respond(404, {"error": "unknown endpoint"})
@@ -138,6 +164,7 @@ def make_handler(database: Path, results: Path, token: str):
                     now = int(time.time())
                     if action == "heartbeat":
                         db.execute("UPDATE jobs SET lease_until=?,updated_at=? WHERE id=?", (now + LEASE_SECONDS, now, job_id))
+                        db.execute("UPDATE workers SET last_seen=? WHERE id=?", (now, worker))
                     elif action == "complete":
                         text = data.get("text")
                         if not isinstance(text, str) or not text.strip():
@@ -150,6 +177,8 @@ def make_handler(database: Path, results: Path, token: str):
                         os.replace(temp_path, target)
                         db.execute("UPDATE jobs SET state='completed',output_path=?,duration_seconds=?,worker=NULL,lease_until=NULL,updated_at=? WHERE id=?",
                                    (str(target), float(data.get("duration_seconds", 0)), now, job_id))
+                        db.execute("UPDATE workers SET completed=completed+1,total_seconds=total_seconds+?,last_seen=? WHERE id=?",
+                                   (float(data.get("duration_seconds", 0)), now, worker))
                     elif action == "fail":
                         next_state = "failed" if row["attempts"] >= 3 else "pending"
                         db.execute("UPDATE jobs SET state=?,worker=NULL,lease_until=NULL,error=?,updated_at=? WHERE id=?",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import threading
 import time
 from pathlib import Path
@@ -84,6 +85,18 @@ def main():
     print(f"Initializing OCR: {'GPU ' + torch.cuda.get_device_name(0) if gpu else 'CPU'}", flush=True)
     reader = easyocr.Reader(["pt", "en"], gpu=gpu, model_storage_directory=str(args.model_dir), verbose=False)
     client = Client(args.server, args.token_file.read_text().strip(), args.worker_id)
+    gpu_memory = 0
+    if gpu:
+        try:
+            gpu_memory = torch.cuda.get_device_properties(0).total_memory // (1024 * 1024)
+        except Exception:
+            pass
+    client.post("/v1/register", capabilities={
+        "cpu_threads": os.cpu_count() or 1,
+        "gpu_name": torch.cuda.get_device_name(0) if gpu else "",
+        "gpu_memory_mb": gpu_memory,
+        "backend": "gpu" if gpu else "cpu",
+    })
     while True:
         job = client.post("/v1/claim")["job"]
         if not job:

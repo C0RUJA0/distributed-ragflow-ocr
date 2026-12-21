@@ -25,6 +25,7 @@ def wait_port(port: int, tunnel: subprocess.Popen, seconds: int = 15) -> bool:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ssh-target", required=True, help="SSH user@server")
+    parser.add_argument("--identity-file", type=Path, help="Dedicated SSH key for this node")
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--worker-id", required=True)
     parser.add_argument("--model-dir", type=Path, required=True)
@@ -35,11 +36,14 @@ def main():
     hidden = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     with args.log_file.open("a", encoding="utf-8", buffering=1) as log:
         while True:
-            tunnel = subprocess.Popen([
-                "ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+            ssh = ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                 "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
-                "-L", f"{args.port}:127.0.0.1:{args.port}", args.ssh_target,
-            ], stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=hidden)
+                "-L", f"{args.port}:127.0.0.1:{args.port}"]
+            if args.identity_file:
+                ssh.extend(["-F", "none", "-i", str(args.identity_file),
+                            "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none"])
+            ssh.append(args.ssh_target)
+            tunnel = subprocess.Popen(ssh, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=hidden)
             try:
                 if wait_port(args.port, tunnel):
                     print("Tunnel ready; starting worker", file=log, flush=True)
