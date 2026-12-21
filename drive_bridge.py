@@ -127,7 +127,8 @@ def sync(args):
             file_id = item["id"]
             if file_id in legacy or file_id in gpu:
                 continue
-            if scanned.get(file_id, {}).get("modifiedTime") == item.get("modifiedTime"):
+            prior = scanned.get(file_id, {})
+            if prior.get("modifiedTime") == item.get("modifiedTime") and prior.get("kind") in ("empty", "invalid-pdf"):
                 continue
             if db.execute("SELECT 1 FROM jobs WHERE source_id=?", (file_id,)).fetchone():
                 continue
@@ -149,11 +150,20 @@ def sync(args):
                     write_json(args.scan_state, scanned)
                     path.unlink()
                     continue
-                check = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, timeout=90)
+                check = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", str(path), "-"],
+                                       capture_output=True, timeout=90)
                 if check.returncode == 0 and len(b"".join(check.stdout.split())) >= 200:
-                    scanned[file_id] = {"modifiedTime": item.get("modifiedTime"), "kind": "text"}
-                    write_json(args.scan_state, scanned)
-                    path.unlink()
+                    target = args.staging / (file_id + ".pdf")
+                    path.replace(target)
+                    job_id = enqueue(db, target, file_id)
+                    args.results.mkdir(parents=True, exist_ok=True)
+                    result = args.results / (job_id + ".txt")
+                    result.write_bytes(check.stdout)
+                    db.execute("UPDATE jobs SET state='completed',output_path=?,duration_seconds=0,updated_at=? WHERE id=?",
+                               (str(result), int(time.time()), job_id))
+                    db.commit()
+                    fetched += 1
+                    print("QUEUED_TEXT_PDF", len(response.content), flush=True)
                     continue
                 target = args.staging / (file_id + ".pdf")
                 path.replace(target)
@@ -167,7 +177,7 @@ def sync(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("inventory", "legacy-state", "gpu-state", "scan-state", "database", "staging",
+    for name in ("inventory", "legacy-state", "gpu-state", "scan-state", "database", "staging", "results",
                  "oauth", "ragflow-key", "links"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--dataset", required=True)

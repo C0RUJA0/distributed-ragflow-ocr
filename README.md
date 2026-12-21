@@ -53,7 +53,7 @@ The server stores one UTF-8 `.txt` file per completed job in its results directo
 
 ## Optional Drive to RAGFlow bridge
 
-`drive_bridge.py` reads an existing JSONL Drive inventory, a private OAuth refresh-token file, and a RAGFlow API key. It downloads candidate PDFs to server staging, uses `pdftotext` to skip PDFs with selectable text, and queues scanned PDFs for workers. Completed OCR text is uploaded to the configured RAGFlow dataset. The bridge keeps its own JSON state so repeated runs do not duplicate documents. Run it periodically through your service manager; its settings and secret paths are command-line arguments, not repository files.
+`drive_bridge.py` reads an existing JSONL Drive inventory, a private OAuth refresh-token file, and a RAGFlow API key. It downloads candidate PDFs to server staging. PDFs with selectable text go directly to RAGFlow; scanned PDFs are queued for workers. The bridge keeps its own JSON state so repeated runs do not duplicate documents. Run it periodically through your service manager; its settings and secret paths are command-line arguments, not repository files.
 
 ```sh
 python drive_bridge.py \
@@ -63,6 +63,7 @@ python drive_bridge.py \
   --scan-state /private/ocr/scan-state.json \
   --database /private/ocr/queue.db \
   --staging /private/ocr/staging \
+  --results /private/ocr/results \
   --oauth /private/drive/oauth.json \
   --ragflow-key /private/ragflow/api-key \
   --links /private/drive/drive-links.json \
