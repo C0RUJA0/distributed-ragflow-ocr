@@ -132,6 +132,10 @@ def sync(args):
             if db.execute("SELECT 1 FROM jobs WHERE source_id=?", (file_id,)).fetchone():
                 continue
             checked += 1
+            if int(item.get("size") or 0) == 0:
+                scanned[file_id] = {"modifiedTime": item.get("modifiedTime"), "kind": "empty"}
+                write_json(args.scan_state, scanned)
+                continue
             response = requests.get(f"https://www.googleapis.com/drive/v3/files/{file_id}",
                                     params={"alt": "media"}, headers={"Authorization": "Bearer " + token},
                                     timeout=120)
@@ -140,6 +144,11 @@ def sync(args):
                 tmp.write(response.content)
                 path = Path(tmp.name)
             try:
+                if len(response.content) < 100 or not response.content.startswith(b"%PDF"):
+                    scanned[file_id] = {"modifiedTime": item.get("modifiedTime"), "kind": "invalid-pdf"}
+                    write_json(args.scan_state, scanned)
+                    path.unlink()
+                    continue
                 check = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, timeout=90)
                 if check.returncode == 0 and len(b"".join(check.stdout.split())) >= 200:
                     scanned[file_id] = {"modifiedTime": item.get("modifiedTime"), "kind": "text"}
