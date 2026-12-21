@@ -50,7 +50,12 @@ def main():
                         "--worker-id", args.worker_id,
                         "--model-dir", str(args.model_dir),
                     ], stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=hidden)
-                    worker.wait()
+                    try:
+                        worker.wait()
+                    except KeyboardInterrupt:
+                        worker.terminate()
+                        worker.wait(timeout=5)
+                        raise
                     print(f"Worker exited with code {worker.returncode}; reconnecting", file=log, flush=True)
                 else:
                     print("SSH tunnel unavailable; retrying", file=log, flush=True)
