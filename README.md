@@ -11,6 +11,8 @@ The project provides the queue, a GPU-capable OCR worker, and an optional Google
 - The server needs only Python's standard library for the queue.
 - An SSH connection from each worker to the server. The coordinator listens on `127.0.0.1`, never on a public interface.
 
+On Windows 11 with Python 3.11 and an NVIDIA driver already installed, run `powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1` in the cloned repository. This creates an isolated environment and verifies that PyTorch sees the GPU. The installation downloads several gigabytes of CUDA packages and OCR models.
+
 ## Start the coordinator
 
 ```sh
