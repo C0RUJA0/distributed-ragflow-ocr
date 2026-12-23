@@ -135,7 +135,7 @@ def io_pressure() -> float | None:
 
 def status() -> dict:
     with LOCK:
-        if CACHE["value"] is not None and time.time() - CACHE["at"] < 15:
+        if CACHE["value"] is not None and time.time() - CACHE["at"] < 8:
             return CACHE["value"]
         now = int(time.time())
         eligible = inventory_ids()
@@ -199,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, b"ok", "text/plain")
         if self.headers.get("X-ProArte-Role") != "admin":
             return self.send(403, b"Acesso restrito a administradores", "text/plain")
-        if self.path == "/api/status":
+        if self.path.split("?", 1)[0] == "/api/status":
             return self.send(200, json.dumps(status(), ensure_ascii=False).encode(), "application/json")
         if self.path in ("/", "/index.html"):
             return self.send(200, (HERE / "monitor.html").read_bytes(), "text/html; charset=utf-8")

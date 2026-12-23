@@ -47,29 +47,42 @@
       <section class="card"><h2>Gargalos e atenção</h2><div id="alerts" class="empty">Carregando…</div><div class="footer" id="io"></div></section>
       <section class="card"><h2>Erros por tipo</h2><div id="error-types" class="empty">Carregando…</div><div class="footer" id="disks"></div></section>
     </div>
-    <p class="footer">“Entregue” significa que o arquivo foi cadastrado no RAGFlow; o índice de pesquisa pode continuar processando depois disso. Atualização automática a cada 15 segundos.</p>
+    <p class="footer">“Entregue” significa que o arquivo foi cadastrado no RAGFlow; o índice de pesquisa pode continuar processando depois disso. Atualização automática a cada poucos segundos.</p>
   </main>
   <script>
     const $ = id => document.getElementById(id);
     const num = n => Number(n || 0).toLocaleString('pt-BR');
     const put = (id, value) => { $(id).textContent = value; };
     function row(parent, left, right) { const el=document.createElement('div'); el.className='row'; const a=document.createElement('span'); const b=document.createElement('span'); a.textContent=left; b.textContent=right; el.append(a,b); parent.append(el); }
+    let refreshTimer, refreshRunning=false, refreshAgain=false, lastLoaded=0;
+    function scheduleRefresh(delay=5000) { clearTimeout(refreshTimer); refreshTimer=setTimeout(requestRefresh,delay); }
+    function requestRefresh() { if(refreshRunning) { refreshAgain=true; return; } void refresh(); }
     async function refresh() {
+      refreshRunning=true;
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),12000);
       try {
-        const response=await fetch('api/status',{cache:'no-store'}); if(!response.ok) throw new Error('HTTP '+response.status); const d=await response.json();
+        const response=await fetch('api/status?_='+Date.now(),{cache:'no-store',signal:controller.signal}); if(!response.ok) throw new Error('HTTP '+response.status); const d=await response.json();
+        lastLoaded=Date.now();
         put('updated','Atualizado às '+new Date(d.updated_at*1000).toLocaleTimeString('pt-BR'));
         put('percent',d.progress.percent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%'); $('bar').style.width=Math.min(100,d.progress.percent)+'%';
         put('progress-caption',num(d.progress.imported)+' de '+num(d.progress.eligible)+' arquivos'); put('remaining',num(d.progress.remaining)); put('errors',num(d.errors.pending));
         const active=d.workers.filter(w=>w.online).length; const helping=d.workers.filter(w=>w.online&&w.enabled).length; put('online',num(active)); put('online-caption',num(helping)+' liberado(s) para tarefas · '+num(d.workers.length)+' registrado(s)');
         const wroot=$('workers'); wroot.replaceChildren(); if(!d.workers.length) wroot.textContent='Nenhum computador registrado.';
-        for(const w of d.workers) { const item=document.createElement('div'); item.className='worker'; const main=document.createElement('div'); const title=document.createElement('strong'); title.textContent=w.id; const sub=document.createElement('p'); sub.textContent=w.gpu_name || 'CPU'; main.append(title,sub); const detail=document.createElement('div'); detail.className='detail small'; detail.textContent=num(w.completed)+' PDFs concluídos · '+(w.enabled?num(w.active_jobs)+' em execução':w.active_jobs?'Pausando após tarefa atual':'Uso pausado'); const badge=document.createElement('span'); badge.className='badge'+(w.online?' online':''); const dot=document.createElement('i'); dot.className='dot'; badge.append(dot,document.createTextNode(w.online?'Conectado':'Desconectado')); const button=document.createElement('button'); button.type='button'; button.className=w.enabled?'':'resume'; button.textContent=w.enabled?'Pausar uso':'Usar PC'; button.addEventListener('click',async()=>{button.disabled=true; try { const response=await fetch('api/workers/'+encodeURIComponent(w.id)+'/enabled',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ProArteLab'},body:JSON.stringify({enabled:!w.enabled})}); if(!response.ok) throw new Error('HTTP '+response.status); await refresh(); } catch(e) { button.disabled=false; alert('Não foi possível alterar o computador: '+e.message); } }); item.append(main,detail,badge,button); wroot.append(item); }
+        for(const w of d.workers) { const item=document.createElement('div'); item.className='worker'; const main=document.createElement('div'); const title=document.createElement('strong'); title.textContent=w.id; const sub=document.createElement('p'); sub.textContent=w.gpu_name || 'CPU'; main.append(title,sub); const detail=document.createElement('div'); detail.className='detail small'; detail.textContent=num(w.completed)+' PDFs concluídos · '+(w.enabled?num(w.active_jobs)+' em execução':w.active_jobs?'Pausando após tarefa atual':'Uso pausado'); const badge=document.createElement('span'); badge.className='badge'+(w.online?' online':''); const dot=document.createElement('i'); dot.className='dot'; badge.append(dot,document.createTextNode(w.online?'Conectado':'Desconectado')); const button=document.createElement('button'); button.type='button'; button.className=w.enabled?'':'resume'; button.textContent=w.enabled?'Pausar uso':'Usar PC'; button.addEventListener('click',async()=>{button.disabled=true; try { const response=await fetch('api/workers/'+encodeURIComponent(w.id)+'/enabled',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ProArteLab'},body:JSON.stringify({enabled:!w.enabled})}); if(!response.ok) throw new Error('HTTP '+response.status); requestRefresh(); } catch(e) { button.disabled=false; alert('Não foi possível alterar o computador: '+e.message); } }); item.append(main,detail,badge,button); wroot.append(item); }
         const qroot=$('queue'); qroot.replaceChildren(); const labels=[['pending','Aguardando PC'],['leased','Em processamento'],['completed','OCR pronto para importar'],['ingested','Entregues ao RAGFlow'],['failed','OCR com falha']]; for(const [key,label] of labels) row(qroot,label,num(d.queue[key])); put('recent',num(d.recent_completed_hour)+' PDFs concluídos ou entregues na última hora.');
         const aroot=$('alerts'); aroot.replaceChildren(); if(!d.alerts.length) aroot.textContent='Nenhum gargalo detectado no momento.'; for(const a of d.alerts) { const el=document.createElement('div'); el.className='alert'; const title=document.createElement('strong'); title.textContent=a.title; const p=document.createElement('p'); p.textContent=a.detail; el.append(title,p); aroot.append(el); }
         const cpu=d.resources.cpu_busy_percent; const io=d.resources.io_wait_percent; put('io','CPU: '+(cpu===null?'medindo…':cpu.toLocaleString('pt-BR')+'%')+' · Espera por disco (1 min): '+(io===null?'indisponível':io.toLocaleString('pt-BR')+'%'));
         const eroot=$('error-types'); eroot.replaceChildren(); if(!d.errors.categories.length) eroot.textContent='Nenhum erro pendente.'; for(const e of d.errors.categories) row(eroot,e.name,num(e.count)); put('disks',d.resources.disks.map(x=>x.name+': '+(x.busy_percent===null?'medindo…':x.busy_percent.toLocaleString('pt-BR')+'% ocupado')+' · '+num(x.free_gb)+' GB livres').join('  |  '));
       } catch(e) { put('updated','Falha ao atualizar · tentando novamente'); }
+      finally { clearTimeout(timeout); refreshRunning=false; scheduleRefresh(refreshAgain?0:5000); refreshAgain=false; }
     }
-    refresh(); setInterval(refresh,15000);
+    requestRefresh();
+    window.addEventListener('focus',requestRefresh);
+    window.addEventListener('pageshow',requestRefresh);
+    window.addEventListener('online',requestRefresh);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden) requestRefresh();});
+    document.addEventListener('pointerdown',()=>{if(Date.now()-lastLoaded>10000) requestRefresh();},{passive:true});
   </script>
 </body>
 </html>

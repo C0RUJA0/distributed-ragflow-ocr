@@ -63,7 +63,7 @@ The server stores one UTF-8 `.txt` file per completed job in its results directo
 
 ## Web monitor
 
-`monitor.py` and `monitor.html` provide a dashboard for import progress, errors, connected workers, queue stages and disk pressure. The monitor reads the inventory and import-state files, so its percentage means **delivered to RAGFlow**, not necessarily finished indexing. It can pause or resume each worker through the controls JSON file. The worker releases its OCR model from GPU memory while paused.
+`monitor.py` and `monitor.html` provide a dashboard for import progress, errors, connected workers, queue stages and disk pressure. The monitor reads the inventory and import-state files, so its percentage means **delivered to RAGFlow**, not necessarily finished indexing. It can pause or resume each worker through the controls JSON file. The worker releases its OCR model from GPU memory while paused. The page polls every 5 seconds, refreshes immediately when brought back into view, and retries a timed-out request automatically; server snapshots are cached for up to 8 seconds.
 
 `monitor.compose.yaml` is the ProArteLab deployment example. Update its bind mounts for your own inventory, state files and disks. Expose the monitor only behind an authenticated reverse proxy that sets `X-ProArte-Role: admin`; the service does not publish a host port. The queue directory is writable because SQLite needs to create its WAL shared-memory file, but the monitor's only write operation changes the controls JSON. Configure the coordinator with the same controls file, and start the worker launcher at login or boot to keep it connected while paused.
 
