@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Importação do Drive · ProArteLab</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background:#0e1013; color:#f5f5f6; }
+    * { box-sizing:border-box } body { margin:0 } header { display:flex; align-items:center; justify-content:space-between; padding:22px clamp(20px,4vw,64px); border-bottom:1px solid #30333b; background:#14161b }
+    .brand { display:flex; gap:12px; align-items:center; font-weight:750; letter-spacing:-.02em } .brand b { display:grid; place-items:center; width:38px; height:38px; border-radius:11px; color:#ff6b2d; background:#41251c; font-size:21px }
+    .meta { color:#a2a9ba; font-size:12px } main { max-width:1380px; margin:auto; padding:34px clamp(20px,4vw,64px) 70px }
+    h1 { margin:0; font-size:clamp(27px,3vw,38px); letter-spacing:-.045em } .sub { margin:8px 0 29px; color:#a2a9ba; line-height:1.5 }
+    .grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px } .card { background:#1b1e24; border:1px solid #32363f; border-radius:14px; padding:20px }
+    .eyebrow { margin:0 0 12px; color:#aeb4c2; font-size:12px; font-weight:650; text-transform:uppercase; letter-spacing:.08em }
+    .number { font-size:clamp(25px,2.8vw,40px); font-weight:770; line-height:1.1; letter-spacing:-.045em; font-variant-numeric:tabular-nums } .accent { color:#ff7138 }
+    .small { color:#aeb4c2; font-size:13px; margin-top:9px; line-height:1.45 } .progress { height:11px; margin:23px 0 13px; background:#30343d; border-radius:99px; overflow:hidden }
+    .progress span { display:block; height:100%; width:0; background:linear-gradient(90deg,#e95420,#ff8a4d); border-radius:inherit; transition:width .4s }
+    .section { margin-top:25px } h2 { font-size:19px; letter-spacing:-.025em; margin:0 0 13px } .two { display:grid; grid-template-columns:1.3fr 1fr; gap:14px }
+    .worker { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto auto; align-items:center; gap:14px; padding:14px 0; border-top:1px solid #30343d }
+    .worker:first-child { border:0; padding-top:0 } .worker strong { font-size:14px } .worker p { margin:4px 0 0; color:#aeb4c2; font-size:12px }
+    .badge { display:inline-flex; gap:7px; align-items:center; padding:6px 9px; border-radius:99px; font-size:12px; font-weight:650; white-space:nowrap; color:#f9c0a7; background:#41291f }
+    .badge.online { color:#78e2ad; background:#153b2d } .dot { width:6px; height:6px; border-radius:50%; background:currentColor }
+    button { border:1px solid #535964; border-radius:9px; background:#252932; color:#f5f5f6; font:inherit; font-size:12px; font-weight:700; padding:9px 12px; cursor:pointer; white-space:nowrap } button:hover { border-color:#ff7138 } button:disabled { opacity:.45; cursor:wait } button.resume { background:#f36b30; color:#111; border-color:#f36b30 }
+    .row { display:flex; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid #30343d; font-size:14px } .row:first-child { border:0; padding-top:0 } .row span:last-child { font-weight:700; font-variant-numeric:tabular-nums }
+    .alert { padding:14px; border:1px solid #69402c; border-radius:10px; background:#2b201c; margin-top:10px } .alert strong { font-size:13px; color:#ffc4a1 } .alert p { margin:6px 0 0; color:#d6b4a3; font-size:13px; line-height:1.45 }
+    .empty { color:#9fa6b6; font-size:14px } .footer { margin-top:18px; color:#8e96a7; font-size:12px } .skeleton { opacity:.6 }
+    @media(max-width:1000px) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)) } .two { grid-template-columns:1fr } }
+    @media(max-width:560px) { header { padding:17px 20px } main { padding-top:25px } .grid { grid-template-columns:1fr } .worker { grid-template-columns:1fr auto } .worker .detail { grid-column:1 / -1; grid-row:2 } }
+  </style>
+</head>
+<body>
+  <header><div class="brand"><b>◉</b><div>ProArteLab<br><span class="meta">Monitor de importação</span></div></div><div class="meta" id="updated">Conectando…</div></header>
+  <main>
+    <h1>Arquivos do Google Drive</h1>
+    <p class="sub">Acompanhe a entrega dos documentos ao RAGFlow e o processamento de PDFs pelos computadores conectados.</p>
+    <div class="grid">
+      <div class="card"><p class="eyebrow">Entregues ao RAGFlow</p><div class="number accent" id="percent">—</div><div class="progress"><span id="bar"></span></div><div class="small" id="progress-caption">Carregando…</div></div>
+      <div class="card"><p class="eyebrow">Arquivos restantes</p><div class="number" id="remaining">—</div><div class="small">Documentos elegíveis ainda não entregues.</div></div>
+      <div class="card"><p class="eyebrow">Falhas pendentes</p><div class="number" id="errors">—</div><div class="small">Arquivos com erro registrados para nova tentativa ou correção.</div></div>
+      <div class="card"><p class="eyebrow">Computadores ativos</p><div class="number" id="online">—</div><div class="small" id="online-caption">Carregando…</div></div>
+    </div>
+    <div class="two section">
+      <section class="card"><h2>Computadores</h2><div id="workers" class="empty">Carregando…</div></section>
+      <section class="card"><h2>Etapas da fila OCR</h2><div id="queue" class="empty">Carregando…</div><div class="footer" id="recent"></div></section>
+    </div>
+    <div class="two section">
+      <section class="card"><h2>Gargalos e atenção</h2><div id="alerts" class="empty">Carregando…</div><div class="footer" id="io"></div></section>
+      <section class="card"><h2>Erros por tipo</h2><div id="error-types" class="empty">Carregando…</div><div class="footer" id="disks"></div></section>
+    </div>
+    <p class="footer">“Entregue” significa que o arquivo foi cadastrado no RAGFlow; o índice de pesquisa pode continuar processando depois disso. Atualização automática a cada 15 segundos.</p>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const num = n => Number(n || 0).toLocaleString('pt-BR');
+    const put = (id, value) => { $(id).textContent = value; };
+    function row(parent, left, right) { const el=document.createElement('div'); el.className='row'; const a=document.createElement('span'); const b=document.createElement('span'); a.textContent=left; b.textContent=right; el.append(a,b); parent.append(el); }
+    async function refresh() {
+      try {
+        const response=await fetch('api/status',{cache:'no-store'}); if(!response.ok) throw new Error('HTTP '+response.status); const d=await response.json();
+        put('updated','Atualizado às '+new Date(d.updated_at*1000).toLocaleTimeString('pt-BR'));
+        put('percent',d.progress.percent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%'); $('bar').style.width=Math.min(100,d.progress.percent)+'%';
+        put('progress-caption',num(d.progress.imported)+' de '+num(d.progress.eligible)+' arquivos'); put('remaining',num(d.progress.remaining)); put('errors',num(d.errors.pending));
+        const active=d.workers.filter(w=>w.online).length; const helping=d.workers.filter(w=>w.online&&w.enabled).length; put('online',num(active)); put('online-caption',num(helping)+' liberado(s) para tarefas · '+num(d.workers.length)+' registrado(s)');
+        const wroot=$('workers'); wroot.replaceChildren(); if(!d.workers.length) wroot.textContent='Nenhum computador registrado.';
+        for(const w of d.workers) { const item=document.createElement('div'); item.className='worker'; const main=document.createElement('div'); const title=document.createElement('strong'); title.textContent=w.id; const sub=document.createElement('p'); sub.textContent=w.gpu_name || 'CPU'; main.append(title,sub); const detail=document.createElement('div'); detail.className='detail small'; detail.textContent=num(w.completed)+' PDFs concluídos · '+(w.enabled?num(w.active_jobs)+' em execução':w.active_jobs?'Pausando após tarefa atual':'Uso pausado'); const badge=document.createElement('span'); badge.className='badge'+(w.online?' online':''); const dot=document.createElement('i'); dot.className='dot'; badge.append(dot,document.createTextNode(w.online?'Conectado':'Desconectado')); const button=document.createElement('button'); button.type='button'; button.className=w.enabled?'':'resume'; button.textContent=w.enabled?'Pausar uso':'Usar PC'; button.addEventListener('click',async()=>{button.disabled=true; try { const response=await fetch('api/workers/'+encodeURIComponent(w.id)+'/enabled',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ProArteLab'},body:JSON.stringify({enabled:!w.enabled})}); if(!response.ok) throw new Error('HTTP '+response.status); await refresh(); } catch(e) { button.disabled=false; alert('Não foi possível alterar o computador: '+e.message); } }); item.append(main,detail,badge,button); wroot.append(item); }
+        const qroot=$('queue'); qroot.replaceChildren(); const labels=[['pending','Aguardando PC'],['leased','Em processamento'],['completed','OCR pronto para importar'],['ingested','Entregues ao RAGFlow'],['failed','OCR com falha']]; for(const [key,label] of labels) row(qroot,label,num(d.queue[key])); put('recent',num(d.recent_completed_hour)+' PDFs concluídos ou entregues na última hora.');
+        const aroot=$('alerts'); aroot.replaceChildren(); if(!d.alerts.length) aroot.textContent='Nenhum gargalo detectado no momento.'; for(const a of d.alerts) { const el=document.createElement('div'); el.className='alert'; const title=document.createElement('strong'); title.textContent=a.title; const p=document.createElement('p'); p.textContent=a.detail; el.append(title,p); aroot.append(el); }
+        const cpu=d.resources.cpu_busy_percent; const io=d.resources.io_wait_percent; put('io','CPU: '+(cpu===null?'medindo…':cpu.toLocaleString('pt-BR')+'%')+' · Espera por disco (1 min): '+(io===null?'indisponível':io.toLocaleString('pt-BR')+'%'));
+        const eroot=$('error-types'); eroot.replaceChildren(); if(!d.errors.categories.length) eroot.textContent='Nenhum erro pendente.'; for(const e of d.errors.categories) row(eroot,e.name,num(e.count)); put('disks',d.resources.disks.map(x=>x.name+': '+(x.busy_percent===null?'medindo…':x.busy_percent.toLocaleString('pt-BR')+'% ocupado')+' · '+num(x.free_gb)+' GB livres').join('  |  '));
+      } catch(e) { put('updated','Falha ao atualizar · tentando novamente'); }
+    }
+    refresh(); setInterval(refresh,15000);
+  </script>
+</body>
+</html>

@@ -58,12 +58,23 @@ def enqueue(db: sqlite3.Connection, file: Path, source_id: str) -> str:
     return row["id"]
 
 
-def claim(db: sqlite3.Connection, worker: str) -> dict | None:
+def worker_enabled(controls: Path | None, worker: str) -> bool:
+    if controls is None:
+        return True
+    try:
+        values = json.loads(controls.read_text(encoding="utf-8"))
+        return values.get(worker, True) is not False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def claim(db: sqlite3.Connection, worker: str, controls: Path | None = None) -> dict | None:
     now = int(time.time())
     db.execute("BEGIN IMMEDIATE")
     try:
         db.execute("UPDATE jobs SET state='pending',worker=NULL,lease_until=NULL,updated_at=? WHERE state='leased' AND lease_until<?", (now, now))
-        row = db.execute("SELECT id,source_id FROM jobs WHERE state='pending' ORDER BY created_at,id LIMIT 1").fetchone()
+        row = (db.execute("SELECT id,source_id FROM jobs WHERE state='pending' ORDER BY created_at,id LIMIT 1").fetchone()
+               if worker_enabled(controls, worker) else None)
         if row:
             db.execute("UPDATE jobs SET state='leased',worker=?,lease_until=?,attempts=attempts+1,updated_at=? WHERE id=?",
                        (worker, now + LEASE_SECONDS, now, row["id"]))
@@ -79,7 +90,7 @@ def active_job(db: sqlite3.Connection, job_id: str, worker: str) -> sqlite3.Row 
                       (job_id, worker, int(time.time()))).fetchone()
 
 
-def make_handler(database: Path, results: Path, token: str):
+def make_handler(database: Path, results: Path, token: str, controls: Path | None = None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             print("%s %s" % (self.address_string(), fmt % args), flush=True)
@@ -154,7 +165,8 @@ def make_handler(database: Path, results: Path, token: str):
                     if parts == ["v1", "claim"]:
                         db.execute("UPDATE workers SET last_seen=? WHERE id=?", (int(time.time()), worker))
                         db.commit()
-                        return self.respond(200, {"job": claim(db, worker)})
+                        job = claim(db, worker, controls)
+                        return self.respond(200, {"job": job, "enabled": worker_enabled(controls, worker)})
                     if len(parts) != 4 or parts[:2] != ["v1", "jobs"]:
                         return self.respond(404, {"error": "unknown endpoint"})
                     job_id, action = parts[2:]
@@ -199,6 +211,7 @@ def main():
     parser.add_argument("--database", type=Path, default=Path("queue.db"))
     parser.add_argument("--results", type=Path, default=Path("results"))
     parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--controls", type=Path)
     parser.add_argument("--file", type=Path)
     parser.add_argument("--source-id")
     parser.add_argument("--port", type=int, default=18765)
@@ -217,7 +230,7 @@ def main():
     token = args.token_file.read_text().strip()
     if len(token) < 32:
         parser.error("token must contain at least 32 characters")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.database, args.results, token))
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.database, args.results, token, args.controls))
     print(f"OCR coordinator listening on 127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
 

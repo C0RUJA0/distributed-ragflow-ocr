@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import os
 import threading
 import time
@@ -82,8 +83,9 @@ def main():
     gpu = not args.cpu and torch.cuda.is_available()
     if not args.cpu and not gpu:
         parser.error("CUDA unavailable; install CUDA-enabled PyTorch or use --cpu")
-    print(f"Initializing OCR: {'GPU ' + torch.cuda.get_device_name(0) if gpu else 'CPU'}", flush=True)
-    reader = easyocr.Reader(["pt", "en"], gpu=gpu, model_storage_directory=str(args.model_dir), verbose=False)
+    print(f"Worker connected: {'GPU ' + torch.cuda.get_device_name(0) if gpu else 'CPU'}", flush=True)
+    reader = None
+    paused = False
     client = Client(args.server, args.token_file.read_text().strip(), args.worker_id)
     gpu_memory = 0
     if gpu:
@@ -98,7 +100,23 @@ def main():
         "backend": "gpu" if gpu else "cpu",
     })
     while True:
-        job = client.post("/v1/claim")["job"]
+        claim_result = client.post("/v1/claim")
+        enabled = claim_result.get("enabled", True)
+        job = claim_result["job"]
+        if not enabled:
+            if reader is not None:
+                reader = None
+                gc.collect()
+                if gpu:
+                    torch.cuda.empty_cache()
+            if not paused:
+                print("Paused by ProArteLab dashboard", flush=True)
+            paused = True
+            time.sleep(args.poll_seconds)
+            continue
+        if paused:
+            print("Resumed by ProArteLab dashboard", flush=True)
+        paused = False
         if not job:
             if args.once:
                 print("No job available", flush=True)
@@ -106,6 +124,9 @@ def main():
             time.sleep(args.poll_seconds)
             continue
         job_id = job["id"]
+        if reader is None:
+            print("Loading OCR models", flush=True)
+            reader = easyocr.Reader(["pt", "en"], gpu=gpu, model_storage_directory=str(args.model_dir), verbose=False)
         print(f"Processing {job_id}", flush=True)
         stop = threading.Event()
         thread = threading.Thread(target=heartbeat, args=(client, job_id, stop), daemon=True)

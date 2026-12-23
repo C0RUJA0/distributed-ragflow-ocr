@@ -27,6 +27,8 @@ python server.py --database /srv/ocr/queue.db --results /srv/ocr/results --token
 
 The token file must contain a random secret readable only by the service account. The server binds to `127.0.0.1:18765` by default. Queue a PDF already present on the server:
 
+To enable persistent pause controls per worker, add `--controls /srv/ocr/control/workers.json`. The file is a JSON object keyed by worker ID, for example `{"workstation-1": false}`. A paused worker stays connected and reports its status but receives no new jobs. A job already in progress finishes before the pause takes effect.
+
 ```sh
 python server.py enqueue --database /srv/ocr/queue.db --file /srv/ocr/staging/example.pdf --source-id example
 python server.py status --database /srv/ocr/queue.db
@@ -58,6 +60,12 @@ python launcher.py --ssh-target user@your-server --token-file ./token \
 The SSH key must already work without an interactive password prompt. On Windows, this command can be run at user logon through Task Scheduler. Use a distinct worker ID and private token file on each computer.
 
 The server stores one UTF-8 `.txt` file per completed job in its results directory. Use `--model-dir` to keep downloaded EasyOCR models in a persistent location. A job is leased for 30 minutes and renewed by the worker every 20 seconds while processing.
+
+## Web monitor
+
+`monitor.py` and `monitor.html` provide a dashboard for import progress, errors, connected workers, queue stages and disk pressure. The monitor reads the inventory and import-state files, so its percentage means **delivered to RAGFlow**, not necessarily finished indexing. It can pause or resume each worker through the controls JSON file. The worker releases its OCR model from GPU memory while paused.
+
+`monitor.compose.yaml` is the ProArteLab deployment example. Update its bind mounts for your own inventory, state files and disks. Expose the monitor only behind an authenticated reverse proxy that sets `X-ProArte-Role: admin`; the service does not publish a host port. The queue directory is writable because SQLite needs to create its WAL shared-memory file, but the monitor's only write operation changes the controls JSON. Configure the coordinator with the same controls file, and start the worker launcher at login or boot to keep it connected while paused.
 
 ## Optional Drive to RAGFlow bridge
 

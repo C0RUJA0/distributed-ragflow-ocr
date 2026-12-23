@@ -13,6 +13,18 @@ from server import active_job, claim, connect, enqueue, make_handler
 
 
 class QueueTest(unittest.TestCase):
+    def test_paused_worker_keeps_contact_without_claiming_jobs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pdf = root / "sample.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n")
+            controls = root / "workers.json"
+            controls.write_text('{"worker-a": false}')
+            with connect(root / "queue.db") as db:
+                job_id = enqueue(db, pdf, "drive-id-pause")
+                self.assertIsNone(claim(db, "worker-a", controls))
+                self.assertEqual(claim(db, "worker-b", controls)["id"], job_id)
+
     def test_unique_claim_and_recovery(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

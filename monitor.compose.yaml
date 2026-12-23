@@ -1,0 +1,33 @@
+services:
+  ocr-monitor:
+    image: python:3.12-alpine
+    container_name: proartelab-ocr-monitor
+    user: "1000:1000"
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python", "-B", "monitor.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.5
+    volumes:
+      - ./monitor.py:/app/monitor.py:ro
+      - ./monitor.html:/app/monitor.html:ro
+      - /mnt/homelab-data/apps/open-webui/memory/drive:/data/drive:ro
+      - /mnt/homelab-data/apps/distributed-ragflow-ocr/data:/data/ocr:rw
+      - /mnt/homelab-data/apps/distributed-ragflow-ocr/data/control:/data/control:rw
+      - /mnt/homelab-data:/disks/homelab:ro
+      - /mnt/storage-02:/disks/storage:ro
+    networks:
+      - central-system
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+networks:
+  central-system:
+    external: true
