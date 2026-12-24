@@ -155,9 +155,11 @@ def status() -> dict:
                               {**legacy_state, **gpu_state}.items() if source in eligible and isinstance(value, dict)}
         failed = {source_by_document[doc] for doc, state in exceptions.items()
                   if state == "FAILED" and doc in source_by_document}
+        empty = {source_by_document[doc] for doc, state in exceptions.items()
+                 if state == "EMPTY" and doc in source_by_document}
         processing = {source_by_document[doc] for doc, state in exceptions.items()
-                      if state != "FAILED" and doc in source_by_document}
-        imported = uploaded - failed - processing
+                      if state not in ("FAILED", "EMPTY") and doc in source_by_document}
+        imported = uploaded - failed - empty - processing
         skipped = (eligible & set(read_json(SKIPPED))) - uploaded
         remaining = eligible - imported - skipped
         errors = read_json(ERRORS)
@@ -165,6 +167,8 @@ def status() -> dict:
         error_counts = Counter(outstanding.values())
         if failed:
             error_counts["Processamento no RAGFlow"] = len(failed)
+        if empty:
+            error_counts["Sem trechos indexados"] = len(empty)
         jobs: dict[str, int] = {}
         workers = []
         active_jobs: dict[str, int] = {}
@@ -208,6 +212,9 @@ def status() -> dict:
         if failed:
             alerts.append({"level": "warning", "title": "Falhas no RAGFlow",
                            "detail": f"{len(failed)} arquivos foram enviados, mas o processamento interno falhou."})
+        if empty:
+            alerts.append({"level": "warning", "title": "Documentos sem trechos",
+                           "detail": f"{len(empty)} arquivos terminaram sem conteúdo pesquisável."})
         if status_snapshot.get("updated_at", 0) < now - 300:
             alerts.append({"level": "warning", "title": "Estado do RAGFlow desatualizado",
                            "detail": "A confirmação do processamento ainda não foi atualizada."})
@@ -217,9 +224,10 @@ def status() -> dict:
             alerts.append({"level": "warning", "title": "Sem PCs conectados", "detail": "O processamento de PDFs digitalizados depende de um trabalhador ativo."})
         value = {"updated_at": now, "progress": {"eligible": len(eligible), "imported": len(imported),
                  "uploaded": len(uploaded), "failed": len(failed), "processing": len(processing),
+                 "empty": len(empty),
                  "skipped": len(skipped), "remaining": len(remaining),
                  "percent": round(100 * (len(imported) + len(skipped)) / len(eligible), 2) if eligible else 0},
-                 "errors": {"pending": len(outstanding) + len(failed), "categories": [{"name": name, "count": count} for name, count in error_counts.most_common()]},
+                 "errors": {"pending": len(outstanding) + len(failed) + len(empty), "categories": [{"name": name, "count": count} for name, count in error_counts.most_common()]},
                  "queue": jobs, "recent_completed_hour": recent_completed, "workers": workers,
                  "resources": {"io_wait_percent": pressure, "cpu_busy_percent": cpu_busy, "disks": disks}, "alerts": alerts}
         CACHE.update(at=time.time(), value=value)
