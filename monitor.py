@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 INVENTORY = Path(os.environ.get("MONITOR_INVENTORY", "/data/drive/eligible-files.jsonl"))
 INDEXED = Path(os.environ.get("MONITOR_INDEXED", "/data/drive/indexed.json"))
 ERRORS = Path(os.environ.get("MONITOR_ERRORS", "/data/drive/errors.json"))
+SKIPPED = Path(os.environ.get("MONITOR_SKIPPED", "/data/drive/skipped.json"))
 GPU_INDEXED = Path(os.environ.get("MONITOR_GPU_INDEXED", "/data/ocr/gpu-indexed.json"))
 QUEUE = Path(os.environ.get("MONITOR_QUEUE", "/data/ocr/queue.db"))
 CONTROLS = Path(os.environ.get("MONITOR_CONTROLS", "/data/control/workers.json"))
@@ -72,6 +73,8 @@ def error_kind(value: object) -> str:
         return "Formato não suportado"
     if "maximum allowed size" in message:
         return "Arquivo grande demais"
+    if "yielded no text" in message:
+        return "Sem texto extraível"
     if "403" in message or "permission" in message:
         return "Permissão no Drive"
     if "timeout" in message or "timed out" in message:
@@ -143,8 +146,10 @@ def status() -> dict:
         gpu = set(read_json(GPU_INDEXED))
         controls = read_json(CONTROLS)
         imported = eligible & (legacy | gpu)
+        skipped = (eligible & set(read_json(SKIPPED))) - imported
+        remaining = eligible - imported - skipped
         errors = read_json(ERRORS)
-        outstanding = {key: error_kind(value) for key, value in errors.items() if key in eligible and key not in imported}
+        outstanding = {key: error_kind(value) for key, value in errors.items() if key in remaining}
         error_counts = Counter(outstanding.values())
         jobs: dict[str, int] = {}
         workers = []
@@ -153,6 +158,9 @@ def status() -> dict:
         try:
             with sqlite3.connect(f"file:{QUEUE}?mode=ro", uri=True, timeout=3) as db:
                 jobs = dict(db.execute("SELECT state,COUNT(*) FROM jobs GROUP BY state"))
+                jobs["failed_total"] = jobs.get("failed", 0)
+                jobs["failed"] = sum(source_id in remaining
+                                     for (source_id,) in db.execute("SELECT source_id FROM jobs WHERE state='failed'"))
                 active_jobs = dict(db.execute("SELECT worker,COUNT(*) FROM jobs WHERE state='leased' GROUP BY worker"))
                 recent_completed = db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('completed','ingested') AND updated_at>=?", (now - 3600,)).fetchone()[0]
                 for row in db.execute("SELECT id,last_seen,cpu_threads,gpu_name,gpu_memory_mb,backend,completed,total_seconds FROM workers ORDER BY last_seen DESC"):
@@ -177,12 +185,19 @@ def status() -> dict:
                                "detail": f"O dispositivo ficou ocupado {disk['busy_percent']}% dos últimos 15 segundos."})
         if error_counts.get("Metadados do RAGFlow", 0):
             alerts.append({"level": "warning", "title": "Falhas de metadados", "detail": f"{error_counts['Metadados do RAGFlow']:,} arquivos pendentes; o envio tenta novamente."})
+        if error_counts.get("Permissão no Drive", 0):
+            alerts.append({"level": "warning", "title": "Arquivos bloqueados no Drive",
+                           "detail": f"{error_counts['Permissão no Drive']} arquivos não podem ser baixados ou exportados pela conta conectada."})
+        if error_counts.get("Sem texto extraível", 0):
+            alerts.append({"level": "warning", "title": "Arquivo sem conteúdo extraível",
+                           "detail": f"{error_counts['Sem texto extraível']} arquivo não contém texto para indexação."})
         if jobs.get("failed", 0):
             alerts.append({"level": "warning", "title": "OCR com falhas", "detail": f"{jobs['failed']} tarefas esgotaram as tentativas."})
         if not any(w["online"] for w in workers):
             alerts.append({"level": "warning", "title": "Sem PCs conectados", "detail": "O processamento de PDFs digitalizados depende de um trabalhador ativo."})
         value = {"updated_at": now, "progress": {"eligible": len(eligible), "imported": len(imported),
-                 "remaining": len(eligible - imported), "percent": round(100 * len(imported) / len(eligible), 1) if eligible else 0},
+                 "skipped": len(skipped), "remaining": len(remaining),
+                 "percent": round(100 * (len(imported) + len(skipped)) / len(eligible), 2) if eligible else 0},
                  "errors": {"pending": len(outstanding), "categories": [{"name": name, "count": count} for name, count in error_counts.most_common()]},
                  "queue": jobs, "recent_completed_hour": recent_completed, "workers": workers,
                  "resources": {"io_wait_percent": pressure, "cpu_busy_percent": cpu_busy, "disks": disks}, "alerts": alerts}

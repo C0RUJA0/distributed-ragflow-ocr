@@ -56,8 +56,9 @@ def file_name(item: dict) -> str:
 
 
 def sync(args):
+    skipped = read_json(args.inventory.parent / "skipped.json")
     items = {x["id"]: x for x in (json.loads(line) for line in args.inventory.open(encoding="utf-8"))
-             if x["mimeType"] == "application/pdf"}
+             if x["mimeType"] == "application/pdf" and x["id"] not in skipped}
     legacy = read_json(args.legacy_state)
     gpu = read_json(args.gpu_state)
     scanned = read_json(args.scan_state)
@@ -134,7 +135,7 @@ def sync(args):
             if file_id in legacy or file_id in gpu:
                 continue
             prior = scanned.get(file_id, {})
-            if prior.get("modifiedTime") == item.get("modifiedTime") and prior.get("kind") in ("empty", "invalid-pdf"):
+            if prior.get("modifiedTime") == item.get("modifiedTime") and prior.get("kind") in ("empty", "invalid-pdf", "download-forbidden", "not-found"):
                 continue
             if db.execute("SELECT 1 FROM jobs WHERE source_id=?", (file_id,)).fetchone():
                 continue
@@ -146,6 +147,12 @@ def sync(args):
             response = requests.get(f"https://www.googleapis.com/drive/v3/files/{file_id}",
                                     params={"alt": "media"}, headers={"Authorization": "Bearer " + token},
                                     timeout=120)
+            if response.status_code in (403, 404):
+                scanned[file_id] = {"modifiedTime": item.get("modifiedTime"),
+                                    "kind": "download-forbidden" if response.status_code == 403 else "not-found"}
+                write_json(args.scan_state, scanned)
+                print("SKIPPED_DRIVE_HTTP", response.status_code, flush=True)
+                continue
             response.raise_for_status()
             with tempfile.NamedTemporaryFile("wb", suffix=".pdf", dir=args.staging, delete=False) as tmp:
                 tmp.write(response.content)
