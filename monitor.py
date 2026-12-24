@@ -16,6 +16,7 @@ INVENTORY = Path(os.environ.get("MONITOR_INVENTORY", "/data/drive/eligible-files
 INDEXED = Path(os.environ.get("MONITOR_INDEXED", "/data/drive/indexed.json"))
 ERRORS = Path(os.environ.get("MONITOR_ERRORS", "/data/drive/errors.json"))
 SKIPPED = Path(os.environ.get("MONITOR_SKIPPED", "/data/drive/skipped.json"))
+NO_CONTENT = Path(os.environ.get("MONITOR_NO_CONTENT", "/data/drive/no-content.json"))
 RAG_STATUS = Path(os.environ.get("MONITOR_RAG_STATUS", "/data/drive/ragflow-status.json"))
 GPU_INDEXED = Path(os.environ.get("MONITOR_GPU_INDEXED", "/data/ocr/gpu-indexed.json"))
 QUEUE = Path(os.environ.get("MONITOR_QUEUE", "/data/ocr/queue.db"))
@@ -147,6 +148,7 @@ def status() -> dict:
         gpu_state = read_json(GPU_INDEXED)
         legacy = set(legacy_state)
         gpu = set(gpu_state)
+        no_content = eligible & set(read_json(NO_CONTENT))
         controls = read_json(CONTROLS)
         uploaded = eligible & (legacy | gpu)
         status_snapshot = read_json(RAG_STATUS)
@@ -156,12 +158,12 @@ def status() -> dict:
         failed = {source_by_document[doc] for doc, state in exceptions.items()
                   if state == "FAILED" and doc in source_by_document}
         empty = {source_by_document[doc] for doc, state in exceptions.items()
-                 if state == "EMPTY" and doc in source_by_document}
+                 if state == "EMPTY" and doc in source_by_document} - no_content
         processing = {source_by_document[doc] for doc, state in exceptions.items()
                       if state not in ("FAILED", "EMPTY") and doc in source_by_document}
-        imported = uploaded - failed - empty - processing
+        imported = uploaded - failed - empty - processing - no_content
         skipped = (eligible & set(read_json(SKIPPED))) - uploaded
-        remaining = eligible - imported - skipped
+        remaining = eligible - imported - skipped - no_content
         errors = read_json(ERRORS)
         outstanding = {key: error_kind(value) for key, value in errors.items() if key in remaining and key not in uploaded}
         error_counts = Counter(outstanding.values())
@@ -224,9 +226,9 @@ def status() -> dict:
             alerts.append({"level": "warning", "title": "Sem PCs conectados", "detail": "O processamento de PDFs digitalizados depende de um trabalhador ativo."})
         value = {"updated_at": now, "progress": {"eligible": len(eligible), "imported": len(imported),
                  "uploaded": len(uploaded), "failed": len(failed), "processing": len(processing),
-                 "empty": len(empty),
+                 "empty": len(empty), "no_content": len(no_content),
                  "skipped": len(skipped), "remaining": len(remaining),
-                 "percent": round(100 * (len(imported) + len(skipped)) / len(eligible), 2) if eligible else 0},
+                 "percent": round(100 * (len(imported) + len(skipped) + len(no_content)) / len(eligible), 2) if eligible else 0},
                  "errors": {"pending": len(outstanding) + len(failed) + len(empty), "categories": [{"name": name, "count": count} for name, count in error_counts.most_common()]},
                  "queue": jobs, "recent_completed_hour": recent_completed, "workers": workers,
                  "resources": {"io_wait_percent": pressure, "cpu_busy_percent": cpu_busy, "disks": disks}, "alerts": alerts}
