@@ -16,6 +16,7 @@ INVENTORY = Path(os.environ.get("MONITOR_INVENTORY", "/data/drive/eligible-files
 INDEXED = Path(os.environ.get("MONITOR_INDEXED", "/data/drive/indexed.json"))
 ERRORS = Path(os.environ.get("MONITOR_ERRORS", "/data/drive/errors.json"))
 SKIPPED = Path(os.environ.get("MONITOR_SKIPPED", "/data/drive/skipped.json"))
+RAG_STATUS = Path(os.environ.get("MONITOR_RAG_STATUS", "/data/drive/ragflow-status.json"))
 GPU_INDEXED = Path(os.environ.get("MONITOR_GPU_INDEXED", "/data/ocr/gpu-indexed.json"))
 QUEUE = Path(os.environ.get("MONITOR_QUEUE", "/data/ocr/queue.db"))
 CONTROLS = Path(os.environ.get("MONITOR_CONTROLS", "/data/control/workers.json"))
@@ -142,15 +143,28 @@ def status() -> dict:
             return CACHE["value"]
         now = int(time.time())
         eligible = inventory_ids()
-        legacy = set(read_json(INDEXED))
-        gpu = set(read_json(GPU_INDEXED))
+        legacy_state = read_json(INDEXED)
+        gpu_state = read_json(GPU_INDEXED)
+        legacy = set(legacy_state)
+        gpu = set(gpu_state)
         controls = read_json(CONTROLS)
-        imported = eligible & (legacy | gpu)
-        skipped = (eligible & set(read_json(SKIPPED))) - imported
+        uploaded = eligible & (legacy | gpu)
+        status_snapshot = read_json(RAG_STATUS)
+        exceptions = status_snapshot.get("exceptions", {})
+        source_by_document = {value.get("document_id"): source for source, value in
+                              {**legacy_state, **gpu_state}.items() if source in eligible and isinstance(value, dict)}
+        failed = {source_by_document[doc] for doc, state in exceptions.items()
+                  if state == "FAILED" and doc in source_by_document}
+        processing = {source_by_document[doc] for doc, state in exceptions.items()
+                      if state != "FAILED" and doc in source_by_document}
+        imported = uploaded - failed - processing
+        skipped = (eligible & set(read_json(SKIPPED))) - uploaded
         remaining = eligible - imported - skipped
         errors = read_json(ERRORS)
-        outstanding = {key: error_kind(value) for key, value in errors.items() if key in remaining}
+        outstanding = {key: error_kind(value) for key, value in errors.items() if key in remaining and key not in uploaded}
         error_counts = Counter(outstanding.values())
+        if failed:
+            error_counts["Processamento no RAGFlow"] = len(failed)
         jobs: dict[str, int] = {}
         workers = []
         active_jobs: dict[str, int] = {}
@@ -191,14 +205,21 @@ def status() -> dict:
         if error_counts.get("Sem texto extraível", 0):
             alerts.append({"level": "warning", "title": "Arquivo sem conteúdo extraível",
                            "detail": f"{error_counts['Sem texto extraível']} arquivo não contém texto para indexação."})
+        if failed:
+            alerts.append({"level": "warning", "title": "Falhas no RAGFlow",
+                           "detail": f"{len(failed)} arquivos foram enviados, mas o processamento interno falhou."})
+        if status_snapshot.get("updated_at", 0) < now - 300:
+            alerts.append({"level": "warning", "title": "Estado do RAGFlow desatualizado",
+                           "detail": "A confirmação do processamento ainda não foi atualizada."})
         if jobs.get("failed", 0):
             alerts.append({"level": "warning", "title": "OCR com falhas", "detail": f"{jobs['failed']} tarefas esgotaram as tentativas."})
         if not any(w["online"] for w in workers):
             alerts.append({"level": "warning", "title": "Sem PCs conectados", "detail": "O processamento de PDFs digitalizados depende de um trabalhador ativo."})
         value = {"updated_at": now, "progress": {"eligible": len(eligible), "imported": len(imported),
+                 "uploaded": len(uploaded), "failed": len(failed), "processing": len(processing),
                  "skipped": len(skipped), "remaining": len(remaining),
                  "percent": round(100 * (len(imported) + len(skipped)) / len(eligible), 2) if eligible else 0},
-                 "errors": {"pending": len(outstanding), "categories": [{"name": name, "count": count} for name, count in error_counts.most_common()]},
+                 "errors": {"pending": len(outstanding) + len(failed), "categories": [{"name": name, "count": count} for name, count in error_counts.most_common()]},
                  "queue": jobs, "recent_completed_hour": recent_completed, "workers": workers,
                  "resources": {"io_wait_percent": pressure, "cpu_busy_percent": cpu_busy, "disks": disks}, "alerts": alerts}
         CACHE.update(at=time.time(), value=value)
